@@ -607,6 +607,7 @@ const STABLE_FACTS_KEY = "groundfloor-stable-facts";
 const NOTICES_KEY = "groundfloor-notices";
 const AFFIRMATIONS_KEY = "groundfloor-affirmations";
 const SHARED_QUOTES_KEY = "groundfloor-shared-quotes";
+const LAURA_VOICE_KEY = "groundfloor-laura-voice";
 async function loadJournal() {
     try {
         const res = await window.storage.get(JOURNAL_KEY, false);
@@ -1886,67 +1887,112 @@ function BrainTranslatorScreen({ onBack }) {
             React.createElement(PrimaryButton, { onClick: () => setPicked(null), color: COLOR.mossDeep }, "Translate something else"))));
 }
 /* ---------- What Your Person Would Say ---------- */
-function LauraVoiceScreen({ trustedName, onBack }) {
+function LauraVoiceScreen({ trustedName, lauraVoice, setLauraVoice, onBack }) {
     const [groupIdx, setGroupIdx] = useState(null);
     const [lineIdx, setLineIdx] = useState(0);
+    const [editing, setEditing] = useState(null); // {gi, li} or {gi, li:'new'} or {gi, li:'title'}
+    const [draft, setDraft] = useState("");
     const speaker = (trustedName === null || trustedName === void 0 ? void 0 : trustedName.trim()) ? trustedName.trim() : "your person";
+
+    function startEditLine(gi, li) { setEditing({gi, li}); setDraft(lauraVoice[gi].lines[li]); }
+    function startNewLine(gi) { setEditing({gi, li: 'new'}); setDraft(""); }
+    function startEditTitle(gi) { setEditing({gi, li: 'title'}); setDraft(lauraVoice[gi].title); }
+    function commit() {
+        const t = draft.trim(); if (!t) { cancelEdit(); return; }
+        const next = lauraVoice.map((g, gi) => {
+            if (gi !== editing.gi) return g;
+            if (editing.li === 'title') return Object.assign(Object.assign({}, g), {title: t});
+            if (editing.li === 'new') return Object.assign(Object.assign({}, g), {lines: [...g.lines, t]});
+            return Object.assign(Object.assign({}, g), {lines: g.lines.map((l, li) => li === editing.li ? t : l)});
+        });
+        setLauraVoice(next); cancelEdit();
+    }
+    function removeLine(gi, li) {
+        setLauraVoice(lauraVoice.map((g, i) => i !== gi ? g : Object.assign(Object.assign({}, g), {lines: g.lines.filter((_, idx) => idx !== li)})));
+    }
+    function cancelEdit() { setEditing(null); setDraft(""); }
+    function restoreDefaults() {
+        if (window.confirm("Restore all default content? Your edits will be lost.")) {
+            setLauraVoice(LAURA_VOICE);
+        }
+    }
+
+    // Group list view
     if (groupIdx === null) {
-        return (React.createElement("div", { className: "qr-screen" },
+        return React.createElement("div", { className: "qr-screen" },
             React.createElement(TopBar, { onBack: onBack }),
             React.createElement("h2", { style: { fontFamily: FONT_DISPLAY, fontWeight: 500, fontSize: 22, color: COLOR.ink, margin: "8px 0 4px" } },
-                "What ",
-                speaker,
-                " would say"),
-            React.createElement("p", { style: { fontFamily: FONT_BODY, color: COLOR.inkSoft, fontSize: 14, marginBottom: 18 } }, "Where are you right now? Pick one and hear it in her voice."),
-            React.createElement("div", null, LAURA_VOICE.map((g, i) => (React.createElement("button", { key: g.key, onClick: () => { setGroupIdx(i); setLineIdx(Math.floor(Math.random() * g.lines.length)); }, className: "qr-btn", style: {
-                    width: "100%",
-                    textAlign: "left",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    backgroundColor: COLOR.card,
-                    border: `1px solid ${COLOR.line}`,
-                    borderRadius: 16,
-                    padding: "15px 17px",
-                    marginBottom: 10,
-                    fontFamily: FONT_DISPLAY,
-                    fontSize: 16.5,
-                    color: COLOR.ink,
-                    cursor: "pointer",
-                } },
-                React.createElement("span", { style: { fontSize: 20 } }, g.icon),
-                g.title))))));
+                "What ", speaker, " would say"),
+            React.createElement("p", { style: { fontFamily: FONT_BODY, color: COLOR.inkSoft, fontSize: 14, marginBottom: 18 } },
+                "Pick a feeling. Tap the pencil to edit any group or line."),
+            React.createElement("div", null, lauraVoice.map((g, i) => (
+                React.createElement("div", { key: g.key, style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 10 } },
+                    React.createElement("button", { onClick: () => { setGroupIdx(i); setLineIdx(Math.floor(Math.random() * g.lines.length)); }, className: "qr-btn",
+                        style: { flex: 1, textAlign: "left", display: "flex", alignItems: "center", gap: 12, backgroundColor: COLOR.card, border: `1px solid ${COLOR.line}`, borderRadius: 16, padding: "15px 17px", fontFamily: FONT_DISPLAY, fontSize: 16, color: COLOR.ink, cursor: "pointer" } },
+                        React.createElement("span", { style: { fontSize: 20 } }, g.icon),
+                        g.title),
+                    React.createElement("button", { onClick: () => { setGroupIdx(i); setEditing({gi: i, li: null}); }, style: { background: "none", border: "none", cursor: "pointer", color: COLOR.inkSoft, fontSize: 16, padding: "8px", flexShrink: 0 } }, "\u270F\uFE0F")
+                )
+            ))),
+            React.createElement("div", { style: { textAlign: "center", marginTop: 16 } },
+                React.createElement(GhostLink, { onClick: restoreDefaults, color: COLOR.inkSoft }, "Restore defaults")
+            )
+        );
     }
-    const group = LAURA_VOICE[groupIdx];
-    const line = group.lines[lineIdx];
-    return (React.createElement("div", { className: "qr-screen" },
+
+    const group = lauraVoice[groupIdx];
+
+    // Edit mode for a group
+    if (editing && editing.gi === groupIdx && editing.li === null) {
+        return React.createElement("div", { className: "qr-screen" },
+            React.createElement(TopBar, { onBack: () => { setGroupIdx(null); setEditing(null); } }),
+            React.createElement("p", { style: { fontFamily: FONT_BODY, fontSize: 13, color: COLOR.roseDeep, margin: "8px 0 16px", fontWeight: 600 } },
+                group.icon, " Editing: ", group.title),
+            React.createElement("div", null,
+                group.lines.map((line, li) => (
+                    React.createElement("div", { key: li },
+                        editing && editing.li === li
+                        ? React.createElement("div", { style: { marginBottom: 8 } },
+                            React.createElement("textarea", { autoFocus: true, value: draft, onChange: (e) => setDraft(e.target.value), rows: 2, style: { width: "100%", borderRadius: 10, border: `1.5px solid ${COLOR.rose}`, padding: "8px 10px", fontFamily: FONT_DISPLAY, fontSize: 15, color: COLOR.ink, resize: "none", backgroundColor: COLOR.mist } }),
+                            React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 5 } },
+                                React.createElement("button", { onClick: commit, className: "qr-btn", style: { flex: 1, background: COLOR.rose, color: "#fff", border: "none", borderRadius: 10, padding: "8px", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 600, cursor: "pointer" } }, "Save"),
+                                React.createElement("button", { onClick: cancelEdit, className: "qr-btn", style: { flex: 1, background: "none", border: `1px solid ${COLOR.line}`, borderRadius: 10, padding: "8px", fontFamily: FONT_BODY, fontSize: 13, color: COLOR.inkSoft, cursor: "pointer" } }, "Cancel")))
+                        : React.createElement("div", { style: { display: "flex", alignItems: "flex-start", padding: "10px 0", borderBottom: `1px solid ${COLOR.line}` } },
+                            React.createElement("p", { style: { fontFamily: FONT_DISPLAY, fontStyle: "italic", fontSize: 15, color: COLOR.ink, margin: 0, lineHeight: 1.5, flex: 1 } }, "\u201C", line, "\u201D"),
+                            React.createElement("div", { style: { display: "flex", gap: 2, flexShrink: 0, marginLeft: 8 } },
+                                React.createElement("button", { onClick: () => startEditLine(groupIdx, li), style: { background: "none", border: "none", cursor: "pointer", color: COLOR.inkSoft, fontSize: 12, padding: "2px 5px", fontFamily: FONT_BODY } }, "edit"),
+                                React.createElement("button", { onClick: () => removeLine(groupIdx, li), style: { background: "none", border: "none", cursor: "pointer", color: COLOR.roseDeep, fontSize: 12, padding: "2px 5px", fontFamily: FONT_BODY } }, "\u2715")))
+                    )
+                )),
+                editing && editing.li === 'new'
+                ? React.createElement("div", { style: { marginTop: 10 } },
+                    React.createElement("textarea", { autoFocus: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: "Add a new line\u2026", rows: 2, style: { width: "100%", borderRadius: 10, border: `1.5px solid ${COLOR.rose}`, padding: "8px 10px", fontFamily: FONT_DISPLAY, fontSize: 15, color: COLOR.ink, resize: "none", backgroundColor: COLOR.mist } }),
+                    React.createElement("div", { style: { display: "flex", gap: 8, marginTop: 5 } },
+                        React.createElement("button", { onClick: commit, className: "qr-btn", style: { flex: 1, background: COLOR.rose, color: "#fff", border: "none", borderRadius: 10, padding: "8px", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 600, cursor: "pointer" } }, "Add"),
+                        React.createElement("button", { onClick: cancelEdit, className: "qr-btn", style: { flex: 1, background: "none", border: `1px solid ${COLOR.line}`, borderRadius: 10, padding: "8px", fontFamily: FONT_BODY, fontSize: 13, color: COLOR.inkSoft, cursor: "pointer" } }, "Cancel")))
+                : React.createElement("button", { onClick: () => startNewLine(groupIdx), style: { marginTop: 12, background: "none", border: `1.5px dashed ${COLOR.rose}`, borderRadius: 16, width: "100%", padding: "11px", fontFamily: FONT_BODY, fontSize: 14, color: COLOR.roseDeep, cursor: "pointer", textAlign: "center" } }, "+ add a line")
+            ),
+            React.createElement("div", { style: { marginTop: 20 } },
+                React.createElement(PrimaryButton, { onClick: () => setEditing(null), color: COLOR.rose }, "Done editing")
+            )
+        );
+    }
+
+    // Display a random line from the group
+    const line = group.lines[lineIdx] || "";
+    return React.createElement("div", { className: "qr-screen" },
         React.createElement(TopBar, { onBack: () => setGroupIdx(null) }),
         React.createElement("p", { style: { fontFamily: FONT_BODY, fontSize: 13.5, color: COLOR.roseDeep, margin: "8px 0 16px", fontWeight: 600, display: "flex", alignItems: "center", gap: 8 } },
-            React.createElement("span", { style: { fontSize: 17 } }, group.icon),
-            " ",
-            group.title),
-        React.createElement("div", { style: {
-                background: `linear-gradient(155deg, ${COLOR.rose}1f, ${COLOR.card})`,
-                border: `1px solid ${COLOR.rose}55`,
-                borderRadius: 22,
-                padding: "34px 24px",
-                minHeight: 150,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                textAlign: "center",
-            } },
+            React.createElement("span", { style: { fontSize: 17 } }, group.icon), " ", group.title),
+        React.createElement("div", { style: { background: `linear-gradient(155deg, ${COLOR.rose}1f, ${COLOR.card})`, border: `1px solid ${COLOR.rose}55`, borderRadius: 22, padding: "34px 24px", minHeight: 150, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" } },
             React.createElement("p", { style: { fontFamily: FONT_DISPLAY, fontSize: 21, fontStyle: "italic", color: COLOR.ink, margin: 0, lineHeight: 1.5 } },
-                "\u201C",
-                line,
-                "\u201D")),
-        React.createElement("p", { style: { textAlign: "right", fontFamily: FONT_DISPLAY, fontSize: 14, color: COLOR.inkSoft, margin: "10px 4px 0" } },
-            "\u2014 ",
-            speaker),
+                "\u201C", line, "\u201D")),
+        React.createElement("p", { style: { textAlign: "right", fontFamily: FONT_DISPLAY, fontSize: 14, color: COLOR.inkSoft, margin: "10px 4px 0" } }, "\u2014 ", speaker),
         React.createElement("div", { style: { marginTop: 20 } },
             React.createElement(PrimaryButton, { onClick: () => setLineIdx((i) => nextIndex(i, group.lines.length)), color: COLOR.rose }, "Show me another one \u2764\uFE0F"),
             React.createElement("div", { style: { textAlign: "center", marginTop: 10 } },
-                React.createElement(GhostLink, { onClick: () => setGroupIdx(null) }, "Pick a different feeling")))));
+                React.createElement(GhostLink, { onClick: () => setGroupIdx(null) }, "Pick a different feeling")))
+    );
 }
 /* ---------- Pressure-lifting screens ---------- */
 function YouDontHaveToScreen({ onBack }) {
@@ -2472,12 +2518,13 @@ function GroundFloor() {
     const [notices, setNotices] = useState([]);
     const [affirmations, setAffirmations] = useState(DEFAULT_MY_AFFIRMATIONS);
     const [sharedQuotes, setSharedQuotes] = useState(DEFAULT_SHARED_QUOTES);
+    const [lauraVoice, setLauraVoice] = useState(LAURA_VOICE);
     const [loaded, setLoaded] = useState(false);
     useEffect(() => {
         (async () => {
-            const [j, s, sf, no, aff, sq] = await Promise.all([
+            const [j, s, sf, no, aff, sq, lv] = await Promise.all([
                 loadJournal(), loadSettings(), loadStableFacts(), loadNotices(),
-                loadAffirmations(), loadSharedQuotes()
+                loadAffirmations(), loadSharedQuotes(), loadLauraVoice()
             ]);
             setEntries(j);
             if (s.yourName)
@@ -2492,6 +2539,7 @@ function GroundFloor() {
             setNotices(no);
             setAffirmations(aff);
             setSharedQuotes(sq);
+            setLauraVoice(lv);
             setLoaded(true);
         })();
     }, []);
@@ -2515,6 +2563,11 @@ function GroundFloor() {
             return;
         saveSharedQuotes(sharedQuotes);
     }, [sharedQuotes, loaded]);
+    useEffect(() => {
+        if (!loaded)
+            return;
+        saveLauraVoice(lauraVoice);
+    }, [lauraVoice, loaded]);
     async function handleSaveNotice(text) {
         const entry = { text, date: todayLabel() };
         const next = [entry, ...notices];
@@ -2644,6 +2697,8 @@ function GroundFloor() {
                     await saveStableFacts(DEFAULT_STABLE_FACTS);
                     await saveAffirmations(DEFAULT_MY_AFFIRMATIONS);
                     await saveSharedQuotes(DEFAULT_SHARED_QUOTES);
+                    setLauraVoice(LAURA_VOICE);
+                    await saveLauraVoice(LAURA_VOICE);
                     await saveNotices([]);
                 } })),
             screen === "anchors" && React.createElement(AnchorsScreen, { onBack: goBack }),
@@ -2661,7 +2716,7 @@ function GroundFloor() {
             screen === "calm-pmr" && React.createElement(PMRScreen, { onBack: goBack }),
             screen === "quickwords" && React.createElement(QuickWordsScreen, { trustedName: trustedName, onBack: goBack }),
             screen === "translator" && React.createElement(BrainTranslatorScreen, { onBack: goBack }),
-            screen === "lauravoice" && React.createElement(LauraVoiceScreen, { trustedName: trustedName, onBack: goBack }),
+            screen === "lauravoice" && React.createElement(LauraVoiceScreen, { trustedName: trustedName, lauraVoice: lauraVoice, setLauraVoice: setLauraVoice, onBack: goBack }),
             screen === "breatheroom" && React.createElement(BreatheRoomScreen, { onBack: goBack, onPick: (k) => goTo("weight-" + k) }),
             screen === "weight-donthaveto" && React.createElement(YouDontHaveToScreen, { onBack: goBack }),
             screen === "weight-enough" && React.createElement(AlreadyEnoughScreen, { onBack: goBack }),
